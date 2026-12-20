@@ -1,6 +1,6 @@
 # Small Models, Big Systems: Where Do Small Language Models Actually Break?
 
-**PyCon US 2027 · Poster**
+**Technical overview · Model routing, evaluation, and system design**
 
 ## The routing problem
 
@@ -96,7 +96,7 @@ This example is intentionally transparent. A complete router may also check stru
 - A routing rule performs well on aggregate while failing consistently on a specific task class.
 - Retry and fallback behavior introduces overhead that changes the efficiency comparison.
 
-The poster treats these as first-class outcomes rather than excluding them from the success rate.
+The evaluation treats these as first-class outcomes rather than excluding them from the success rate.
 
 ## Experimental artifacts
 
@@ -118,15 +118,9 @@ Experiments use public, licensed, or synthetic inputs. API keys, private prompts
 
 This is an independent community research project and is not an employer-endorsed benchmark.
 
-## The key poster takeaway
+## The key takeaway
 
 The optimal model is not a fixed property of the task class. It is a function of the quality threshold, latency budget, cost ceiling, context, and operational consequences of failure.
 
 A good routing system makes that trade-off measurable—and makes escalation a controlled engineering decision rather than an expensive default.
 
-## Conference context
-
-- **Event:** PyCon US 2027
-- **Format:** Poster
-- **Topic:** SLM/LLM trade-offs, routing, agent reliability, and measured efficiency
-- **Author:** Sumit Pandey ([`@sqrt676`](https://github.com/sqrt676))
