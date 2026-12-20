@@ -1,55 +1,83 @@
 # Small Models, Big Systems: Where Do Small Language Models Actually Break?
 
-**PyCon US 2027 | Poster | Research and experiment companion**
+**PyCon US 2027 · Poster**
 
-Small Language Models (SLMs) are attractive building blocks for multi-agent applications: they can be cheaper and faster than frontier LLMs on some tasks. But smaller is not automatically better. The interesting question is which tasks can safely be delegated to an SLM, and when routing to a larger model justifies its cost.
+## The routing problem
 
-This repository accompanies a PyCon US 2027 poster investigating that question through task-level evaluation and model-routing experiments. It builds on earlier exploration of collaborative SLM architectures presented at PyCon US 2025.
+Small Language Models (SLMs) offer an attractive operating point for multi-agent systems: lower cost, shorter latency, and smaller deployment footprints. Yet model size does not directly define task reliability.
 
-> **Project status:** Initial research repository. The experiment design below describes planned work. Runnable model benchmarks and measured results are not yet published here. Results will be added only after experiments are executed and documented.
+The central question is no longer whether a small model can complete a task. It is **when delegation is safe, where quality begins to degrade, and whether selective escalation preserves both correctness and efficiency**.
 
-## Questions being investigated
+This project studies that decision boundary through controlled task-level evaluation and adaptive model routing.
 
-1. Which agent tasks are good candidates for small models: classification, structured extraction, tool selection, or summarization?
-2. Where do SLMs begin to fail: ambiguous instructions, long context, multi-step reasoning, invalid tool calls, or structured-output errors?
-3. Can a simple router preserve answer quality while reducing average latency and cost?
-4. How often does escalation to a larger model help, and how much does it cost?
+## What makes a task model-sized?
 
-## Comparison design
-
-Evaluate four policies on the same task set:
-
-| Policy | Behavior | What it tests |
+| Capability | Common multi-agent task | Typical risk |
 | --- | --- | --- |
-| SLM-only | Send all tasks to a selected smaller model | Lower-cost baseline and failure modes |
-| LLM-only | Send all tasks to a selected larger model | Quality and cost reference |
-| Rule-based routing | Route by task type or known constraints | Value of a transparent, inexpensive router |
-| Escalation routing | Try an SLM and escalate when checks fail | Whether selective fallback improves the trade-off |
+| Classification | Label intent or route a request | Oversimplified or inconsistent categories |
+| Extraction | Convert text into typed fields | Missing fields or invalid structure |
+| Tool selection | Choose an operation and arguments | Wrong tool or malformed parameters |
+| Summarization | Compress bounded context | Lost constraints or hallucinated detail |
+| Reasoning | Resolve multi-step dependencies | Invalid intermediate conclusions |
+| Planning | Coordinate a sequence of actions | Compounding errors across steps |
 
-The routing rule is itself an experimental variable. A more complicated router should earn its place by improving measurable outcomes, not just by adding architecture.
+Small models may excel at stable, well-defined operations while struggling as ambiguity, context length, or reasoning depth increase. The routing policy should learn or encode this boundary rather than replace judgment with a model-size assumption.
 
-## Evaluation plan
+## The routing lattice
 
-| Dimension | Proposed measure | Caveat |
+```text
+                    ┌─────────────────────────┐
+                    │ Task + context + policy │
+                    └────────────┬────────────┘
+                                 │
+              ┌──────────────────┼──────────────────┐
+              ▼                  ▼                  ▼
+         SLM-only          Rule router       Escalation
+              │                  │                  │
+              └──────── score task output ──────────┘
+                                 │
+                     ┌───────────┴───────────┐
+                     ▼                       ▼
+                  Accept                  LLM fallback
+```
+
+A larger model is a fallback resource, not the default answer. Effective routing depends on explicit quality checks, measured thresholds, and a safe response when the fallback is also uncertain.
+
+## Experimental policies
+
+Each policy is evaluated on the same task set:
+
+| Policy | Behavior | Decision boundary tested |
 | --- | --- | --- |
-| Task quality | Exact match, task-specific scoring, structured-output validity | Metric choice depends on the task |
-| Reliability | Timeouts, parse failures, invalid tool calls, retries | Report failures, not only successful responses |
-| Latency | Median and p95 end-to-end duration | Include routing and retry overhead |
-| Token usage | Input/output tokens per successful task | Use consistent accounting |
-| Cost | Estimated cost per successful task | Record model pricing and assumptions |
-| Escalation | Escalation rate and success after escalation | Separate router mistakes from model mistakes |
+| SLM-only | Send every task to the smaller model | Baseline quality and failure modes |
+| LLM-only | Send every task to the larger model | Quality reference and maximum-cost baseline |
+| Rule router | Route by task type and context constraints | The value of transparent, inexpensive rules |
+| Escalation router | Try the SLM, then escalate on policy failure | Whether selective fallback improves the trade-off |
 
-Each published result should identify the model and version, dataset source, task count, prompt, decoding configuration, hardware or provider, run date, and scoring method. Where appropriate, report multiple runs instead of one favorable output.
+A more sophisticated router must justify its complexity through measurable gains. Its own routing errors should be distinguishable from model errors.
 
-## Tiny routing illustration
+## Evaluation dimensions
 
-The following is routing logic for illustration, not benchmark evidence:
+| Dimension | Measure | Interpretation |
+| --- | --- | --- |
+| Task quality | Exact match, task score, or schema validity | Must match the semantic properties of the task |
+| Reliability | Parse errors, invalid tool calls, retries, timeouts | Measures whether an answer completes safely |
+| Latency | Median and p95 end-to-end duration | Includes routing, validation, and escalation |
+| Token use | Input and output tokens per successful task | Accounts for retries and fallback calls |
+| Cost | Estimated cost per successful task | Uses the recorded provider or local pricing assumptions |
+| Escalation | Escalation rate and post-escalation success | Separates routing misses from model capabilities |
+
+Aggregate metrics can hide important behavior. Results should remain attributable to the task type, model version, policy, prompt, decoding configuration, and run.
+
+## Illustrative routing rule
 
 ```python
 def select_model(task_type: str, context_tokens: int, needs_reasoning: bool) -> str:
     simple_tasks = {"classification", "entity_extraction", "formatting"}
+
     if task_type in simple_tasks and context_tokens < 4_000 and not needs_reasoning:
         return "slm"
+
     return "llm"
 
 
@@ -57,34 +85,48 @@ assert select_model("classification", 500, False) == "slm"
 assert select_model("multi_step_reasoning", 500, True) == "llm"
 ```
 
-A real router would also need schema checks, confidence or uncertainty signals, measured thresholds, and safe fallback behavior.
+This example is intentionally transparent. A complete router may also check structured-output validity, confidence signals, tool-call correctness, and bounded retry behavior. More complex policy logic should be evaluated against simple baselines on identical tasks.
 
-## Failure cases worth studying
+## Failure signatures
 
-- An SLM gives a plausible answer but violates the requested JSON schema.
-- A smaller model selects the wrong tool while confidently explaining its choice.
-- Routing to a large model improves accuracy but erases expected latency savings.
-- A retry or escalation increases cost without resolving the underlying ambiguity.
+- A plausible answer violates the requested JSON schema.
+- A small model selects the wrong tool while explaining the choice confidently.
+- A larger model improves quality but eliminates the latency advantage.
+- An escalation consumes cost without resolving the underlying ambiguity.
+- A routing rule performs well on aggregate while failing consistently on a specific task class.
+- Retry and fallback behavior introduces overhead that changes the efficiency comparison.
 
-## Planned repository additions
+The poster treats these as first-class outcomes rather than excluding them from the success rate.
 
-- Public or appropriately licensed evaluation tasks and scoring rules.
-- Adapters for selected SLM and LLM backends.
-- Routing baselines with reproducible configuration.
-- Per-task results in CSV or JSON, including failures and timing.
-- Benchmark scripts, tests, charts, and a methodology/results summary.
+## Experimental artifacts
 
-**No comparative claims should be inferred until those artifacts are published.**
+The research program is designed around reproducible evidence:
+
+- Public, licensed, or synthetic task sets.
+- Versioned prompts and decoding configurations.
+- Named model and provider versions.
+- Per-task results, failures, timing, and token accounting.
+- Routing baselines and escalation thresholds.
+- Comparative charts and a methodology summary.
+- Tests for schema validity and routing invariants.
+
+Reporting should preserve provenance from the dataset and prompt through to the cost and quality calculation.
 
 ## Reproducibility and data policy
 
-Experiments should use public, licensed, or synthetic inputs. Do not commit API keys, private prompts, proprietary datasets, or employer information. Results and pricing assumptions should be versioned with the experiment date.
+Experiments use public, licensed, or synthetic inputs. API keys, private prompts, proprietary datasets, and employer information do not belong in the repository. Model versions, provider behavior, pricing assumptions, hardware, and run dates remain part of the experimental record.
 
-This is an independent community research project, not an employer-endorsed benchmark.
+This is an independent community research project and is not an employer-endorsed benchmark.
+
+## The key poster takeaway
+
+The optimal model is not a fixed property of the task class. It is a function of the quality threshold, latency budget, cost ceiling, context, and operational consequences of failure.
+
+A good routing system makes that trade-off measurable—and makes escalation a controlled engineering decision rather than an expensive default.
 
 ## Conference context
 
 - **Event:** PyCon US 2027
 - **Format:** Poster
 - **Topic:** SLM/LLM trade-offs, routing, agent reliability, and measured efficiency
-- **Author:** Sumit Pandey ([@sqrt676](https://github.com/sqrt676))
+- **Author:** Sumit Pandey ([`@sqrt676`](https://github.com/sqrt676))
